@@ -10,7 +10,39 @@ experience:
 
 locations:
   countries: [India]
-  preferred: [Bangalore, Bengaluru, Hyderabad, Pune, Chennai, Remote]
+  # Every city has to be listed, because this is a substring match and many
+  # boards name a city with no country attached. "Gurugram, Haryana, India"
+  # passed on the word India; a bare "Gurgaon" did not, and Tower Research
+  # writes it that way - so its entire Gurgaon board, Reliability Engineer
+  # II included, was being thrown out here as "outside your preferences"
+  # after the adapter had correctly identified it as Indian. Measured: 9
+  # genuinely Indian jobs were being discarded at this gate.
+  preferred:
+    - Bangalore
+    - Bengaluru
+    - Hyderabad
+    - Pune
+    - Chennai
+    - Mumbai
+    - Gurgaon
+    - Gurugram
+    - Noida
+    - Delhi            # covers New Delhi too
+    - Gandhinagar
+    - GIFT City
+    - Kolkata
+    - Ahmedabad
+    - Jaipur
+    - Kochi
+    - Mysuru
+    - Coimbatore
+    - Thiruvananthapuram
+    - Visakhapatnam
+    - Indore
+    - Nagpur
+    - Chandigarh
+    - Bhubaneswar
+    - Remote
   # Set true to allow any location through (server-side filters still apply).
   allow_any: false
 
@@ -32,16 +64,76 @@ roles:
     - cloud engineer
     - devops
     - site reliability
+    # "site reliability" alone misses the three commonest variants, which
+    # matters more here than anywhere because this is your own specialism:
+    # Tower Research's "Reliability Engineer II", plus Application and
+    # Database Reliability Engineer, were all being discarded on the title.
+    - reliability engineer
+    # Not a typo on our side. IMC's Mumbai board really does say "Site
+    # Reliablity Engineer", and without this line that job is invisible.
+    - reliablity
     - data engineer
     - machine learning
     - ml engineer
     - ai engineer
     - applied scientist
+    # The four above miss a lot of how AI roles are actually named. Audited
+    # against 605 real India titles across every board we watch: the terms
+    # below admit 5 more and zero false positives - "HTML Developer" and
+    # "XML Integration Specialist" stay out, which a bare "ml" would not
+    # have managed. Three of the five are then dropped by the seniority
+    # gate anyway; the one that matters is NK Securities' "AI/ML
+    # Researcher", which nothing here caught before.
+    - ai/ml
+    - ml researcher
+    - data scientist
+    - research engineer
+    # No hits today. Kept because they are unambiguous AI job titles and
+    # the cost of a term that matches nothing is nothing.
+    - deep learning
+    - mlops
+    - computer vision
+    - nlp engineer
+    - generative ai
+    - genai
+    - perception engineer
+
+    # Quant seats at the trading firms. Your call, and worth stating the
+    # trade-off: these are a different track from software engineering -
+    # heavy maths, and mostly campus-hired - but they are the best paid
+    # early-career roles in India, so a CHECK is cheap and the upside is
+    # large. Spelled out in full rather than as a bare "quant", because
+    # that substring also matches "Quantum Measurement Engineer", which is
+    # a physics lab role and nothing to do with trading.
+    - quant researcher
+    - quantitative research
+    - quant developer
+    - quantitative developer
+    - quant analyst
+    - quantitative analyst
+    - quant engineer
+    - quantitative engineer
+    - quant trader
+    - quantitative trader
+    - quant strategist
+    - quantitative strategist
     - systems engineer
     - test engineer
     - qa engineer
     - quality engineer
     - automation engineer
+
+    # Found by listing all 141 India roles on the trading-firm boards and
+    # reading what the title filter was throwing away. Each of these is a
+    # real engineering job that no existing term happened to spell:
+    - observability            # Point72's Observability Engineer
+    - sdlc                     # Point72's SDLC Engineer
+    - cloud computing          # "cloud engineer" misses "Cloud Computing Engineer"
+    - hpc                      # Jump's HPC Operations Engineer, and NVIDIA's
+    - platform as a service    # "platform engineer" misses Tower's spelling
+    - network engineer         # IMC, infrastructure side
+    - security engineer        # Information / Identity / Network Security
+    - hardware engineer        # Tower Research
 
   # Title keywords that are an instant SKIP, whatever else matches.
   avoid:

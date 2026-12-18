@@ -12,6 +12,17 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def _norm(title: str) -> str:
+    """Lowercase, and collapse runs of whitespace to one space.
+
+    Both role lists are substring matches, so a stray double space is enough
+    to hide a job: WorldQuant posts "Data  Scientist" with two, which never
+    matched the "data scientist" we were looking for. Normalising costs
+    nothing and removes a whole class of silent miss.
+    """
+    return re.sub(r"\s+", " ", (title or "").lower()).strip()
+
+
 @dataclass
 class Profile:
     years: float = 0.0
@@ -31,12 +42,12 @@ class Profile:
     def wants_title(self, title: str) -> bool:
         if not self.want_roles:
             return True
-        t = (title or "").lower()
+        t = _norm(title)
         return any(w.lower() in t for w in self.want_roles)
 
     def avoids_title(self, title: str) -> str:
         """Return the matching avoid-term, or '' if the title is fine."""
-        t = (title or "").lower()
+        t = _norm(title)
         for a in self.avoid_roles:
             a_low = a.lower()
             if re.search(rf"\b{re.escape(a_low)}\b", t):
@@ -68,14 +79,21 @@ class Profile:
         return clone
 
     def location_ok(self, job_location: str, job_country: str) -> bool:
+        """Is this job somewhere you would take it?
+
+        Matched on word boundaries, not bare substrings: "India" inside
+        "Indianapolis, Indiana, United States" made an American job look
+        like an Indian one. The adapters filter first, so nothing was
+        slipping through today, but this is the gate that has to catch it
+        when one of them is wrong.
+        """
         if self.allow_any_location:
             return True
-        blob = f"{job_location} {job_country}".lower()
-        if self.countries and any(c.lower() in blob for c in self.countries):
+        blob = _norm(f"{job_location} {job_country}")
+        wanted = list(self.countries) + list(self.preferred_locations)
+        if not wanted:
             return True
-        if self.preferred_locations and any(p.lower() in blob for p in self.preferred_locations):
-            return True
-        return not (self.countries or self.preferred_locations)
+        return any(re.search(rf"\b{re.escape(w.lower())}\b", blob) for w in wanted)
 
 
 def load_profile(path: Path | str | None = None) -> Profile:

@@ -1,0 +1,28 @@
+# JumpTrading - Greenhouse job board.
+#
+# One request returns the whole board; the India filter is applied here
+# because Greenhouse has no location facet. Measured 58 open roles,
+# 4 of them in India.
+# Mumbai and GIFT City.
+
+name: JumpTrading
+adapter: greenhouse
+enabled: true
+
+# The slug in boards-api.greenhouse.io/v1/boards/<board>/jobs
+board: jumptrading
+
+poll_seconds: 300
+
+filters:
+  # "India" expands to the full city/state token list in the adapter.
+  location: India
+
+# The listing carries no description, so every new job needs one request
+# for its JD. Known jobs cost nothing extra.
+fetch_details: true
+
+# No `roles:` block on purpose. Measured on this board: dropping the title
+# whitelist the way NVIDIA does turns these into a junk feed. Unlike
+# NVIDIA's, this board is not technical-dense, so the whitelist earns its
+# place and the profile's list is inherited as-is.

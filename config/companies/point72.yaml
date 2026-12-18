@@ -1,0 +1,30 @@
+# Point72 - Greenhouse job board.
+#
+# One request returns the whole board; the India filter is applied here
+# because Greenhouse has no location facet. Measured 199 open roles,
+# 42 of them in India.
+# Bengaluru. The largest India presence of the group, though most of the
+# 42 are investment and operations roles rather than engineering.
+
+name: Point72
+adapter: greenhouse
+enabled: true
+
+# The slug in boards-api.greenhouse.io/v1/boards/<board>/jobs
+board: point72
+
+poll_seconds: 300
+
+filters:
+  # "India" expands to the full city/state token list in the adapter.
+  location: India
+
+# The listing carries no description, so every new job needs one request
+# for its JD. Known jobs cost nothing extra.
+fetch_details: true
+
+# No `roles:` block on purpose. Measured on this board: dropping the title
+# whitelist the way NVIDIA does turns these into a junk feed - 1 extra
+# APPLY and 1 extra CHECK. Unlike NVIDIA's, this board is not technical-
+# dense, so the whitelist earns its place and the profile's list is
+# inherited as-is.
