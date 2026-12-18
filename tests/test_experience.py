@@ -84,6 +84,58 @@ CASES = [
      "of education and experience.",                         S.STATED, 1.0,  None),
 ]
 
+# --- spelled-out numbers -------------------------------------------------
+# A digits-only pattern read every one of these as nothing stated, which
+# turned real floors into CHECKs. Found by scanning 271 live JDs: 16 of them
+# write the number as a word.
+CASES += [
+    ("Five or more years in security engineering experience", S.STATED, 5.0, None),
+    ("at least three years of experience", S.STATED, 3.0, None),
+    ("two years of relevant experience", S.STATED, 2.0, None),
+    ("One year of professional experience", S.STATED, 1.0, None),
+    ("Two to four years of experience", S.STATED, 2.0, 4.0),
+    ("a minimum of six years of experience", S.STATED, 6.0, None),
+    # Over the seven-year senior threshold, so SENIOR is the right state -
+    # and the word form now reaches that check too, which it did not before.
+    ("ten years of experience", S.SENIOR, 10.0, None),
+]
+
+# --- the qualifier after the number, not before --------------------------
+CASES += [
+    ("2 years or more of experience", S.STATED, 2.0, None),
+    ("3 years minimum experience", S.STATED, 3.0, None),
+    ("5 years and above experience required", S.STATED, 5.0, None),
+    ("four or more years of experience", S.STATED, 4.0, None),
+    ("4 or more years\u2019 experience in quantitative finance", S.STATED, 4.0, None),
+]
+
+# --- employer boasting about its own age, not asking for yours -----------
+CASES += [
+    # Point72. The sentence ends in the word "experience", so proximity
+    # alone cannot tell it from a requirement.
+    ("Building on more than 30 years of investing experience, Point72 seeks "
+     "to deliver superior returns for its investors. WHAT'S REQUIRED: Five "
+     "or more years in security engineering experience, with at least three "
+     "years focused on identity and access management.",
+     S.STATED, 3.0, None),
+    ("Building on 25 years of history. 1+ years of experience.", S.STATED, 1.0, None),
+]
+
+# --- the two regressions that fixing the above introduced ----------------
+# Both were caught by re-parsing all 271 live JDs rather than by the cases
+# above, which is why they are written down here.
+CASES += [
+    # Adding "investing|investment" to the company-history nouns killed this
+    # outright: it went from 5+ years to nothing stated.
+    ("5+ years of investment banking experience required", S.STATED, 5.0, None),
+    ("At least 2 years of trading systems experience", S.STATED, 2.0, None),
+    # A bare "building on" matched IMC's ordinary technical prose 59
+    # characters from a real floor, and discarded the floor with it.
+    ("3+ years of professional Java development experience. 2+ year of "
+     "hands-on experience with Kubernetes and Docker (building on the k8s "
+     "api is a strong plus)", S.STATED, 2.0, None),
+]
+
 def run():
     passed = failed = 0
     for text, want_state, want_min, want_max in CASES:

@@ -24,8 +24,24 @@ from src.models import ExperienceRequirement, ExperienceState
 # (or "exp") appears within this many characters of it.
 PROXIMITY = 90
 
-NUM = r"(\d+(?:\.\d+)?)"
+# Spelled-out numbers count too: Point72 writes "Five or more years in
+# security engineering" and Optiver "two years", and a digits-only pattern
+# read both as nothing stated. Only words that are unambiguous next to
+# "years" are listed - no "a"/"an"/"couple", which appear constantly in
+# prose and would turn ordinary sentences into requirements.
+_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
+    "twelve": 12, "fifteen": 15, "twenty": 20,
+}
+NUM = r"(\d+(?:\.\d+)?|" + "|".join(_WORDS) + r")"
 YEARS = r"(?:years?|yrs?)"
+
+
+def _to_years(token: str) -> float:
+    """A captured number, digits or word, as a float."""
+    token = token.strip().lower()
+    return float(_WORDS[token]) if token in _WORDS else float(token)
 
 # Ordered most-specific first. Each returns (min, max).
 _RANGE_PATTERNS: List[Tuple[re.Pattern, str]] = [
@@ -46,6 +62,15 @@ _MIN_PATTERNS: List[Tuple[re.Pattern, str, bool]] = [
         rf"\s*(?:of\s*)?{NUM}\s*\+?\s*{YEARS}"), "minimum", True),
     # "3+ years", "2 + yrs"
     (re.compile(rf"{NUM}\s*\+\s*{YEARS}"), "plus", True),
+    # The same thing said the other way round, with the qualifier after the
+    # number: "Five or more years", "2 years or more", "3 years minimum".
+    # Point72 writes the first of those and it was reading as nothing stated.
+    (re.compile(
+        rf"{NUM}\s*(?:or\s+(?:more|greater|above)|and\s+above|plus)\s*{YEARS}"),
+     "or_more", True),
+    (re.compile(
+        rf"{NUM}\s*{YEARS}\s*(?:or\s+(?:more|greater|above)|and\s+above"
+        rf"|minimum|min\.?|plus)\b"), "years_or_more", True),
     # "3 years of experience", "2 yrs relevant experience"
     (re.compile(
         rf"{NUM}\s*{YEARS}\s*(?:of\s+)?"
@@ -71,6 +96,23 @@ _COMPANY_HISTORY = re.compile(
     r"|\bfounded\b|\bestablished\s+in\b|\bsince\s+(?:19|20)\d{2}\b"
     r"|\b(?:years?|yrs?)\s+of\s+(?:innovation|history|excellence|leadership"
     r"|operation|growth|heritage|service)\b"
+    # Point72 writes "Building on more than 30 years of investing
+    # experience" - a boast about the firm, in a sentence ending in the word
+    # "experience", so it reads exactly like a requirement. The real floor on
+    # that job was five years, twenty-five lower.
+    #
+    # Only the opening phrase is matched, not the noun. Adding "investing"
+    # and "investment" to the list above was tried first and broke a genuine
+    # requirement: "5+ years of investment banking experience required" went
+    # from 5+ years to Not stated. Nobody opens a requirement with "building
+    # on <N> years" - it is always the firm describing what it has already
+    # done. The years have to follow immediately: a bare "building on" was
+    # tried and it broke IMC's "2+ year of hands-on experience with
+    # Kubernetes and Docker (building on the k8s api is a strong plus)",
+    # where the phrase is ordinary technical prose 59 characters from a
+    # real requirement, well inside the window searched here.
+    r"|\bbuilding\s+on\s+(?:more\s+than\s+|over\s+|nearly\s+|almost\s+|our\s+)?"
+    r"\d+\s*(?:years?|yrs?)\b"
     r"|\bour\s+(?:history|journey|legacy|story)\b"
     r"|\b(?:celebrating|marking)\s+\d+\s*(?:years?|yrs?)\b"
 )
@@ -185,7 +227,7 @@ def _lowest_match(
         if (not _HARD_REQUIREMENT.search(m.group(0))
                 and _is_company_history(norm, m.start(), m.end())):
             continue
-        value = float(m.group(1))
+        value = _to_years(m.group(1))
         if label == "months":
             value = value / _MONTHS_PER_YEAR
         candidate = ExperienceRequirement(
@@ -211,8 +253,8 @@ def parse_experience(text: str, source_field: str = "description") -> Experience
         for m in pattern.finditer(norm):
             if not _near_experience(norm, m.start(), m.end()):
                 continue
-            lo = float(m.group(1))
-            hi = float(m.group(2))
+            lo = _to_years(m.group(1))
+            hi = _to_years(m.group(2))
             if label == "months_to_years":
                 lo = lo / _MONTHS_PER_YEAR
             if hi < lo:
