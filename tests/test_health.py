@@ -61,33 +61,75 @@ def test_a_company_that_never_ran():
     check("never-run company is reported", any("PayPal" in p for p in h.problems))
 
 
+def test_delivery_is_judged_on_time_not_on_row_count():
+    """The window used to be 80 rows, which one poll per company turned into
+    27 minutes once there were fifteen companies. Measured in hours, adding
+    companies cannot shorten it."""
+    stale = [run("Cisco", 60 * 48, delivery={"recipient2": {"rejected": 9}})]
+    recent = [run("Cisco", 90, delivery={"recipient2": {"rejected": 1}})]
+    noise = [run(f"C{i}", 5) for i in range(300)]
+    check("a rejection from two days ago has gone quiet",
+          check_delivery(stale, {}, now=NOW).ok)
+    check("a rejection from 90 minutes ago still counts",
+          not check_delivery(recent, {}, now=NOW).ok)
+    check("300 rows of other companies cannot bury it",
+          not check_delivery(noise + recent, {}, now=NOW).ok)
+
+
 def test_a_rejected_recipient_is_the_whole_point():
     """The failure that currently looks identical to success."""
     rows = [run("Cisco", 5, delivery={"primary": {"ok": 2},
                                       "recipient2": {"rejected": 2}})]
-    h = check_delivery(rows, {})
+    h = check_delivery(rows, {}, now=NOW)
     check("rejection is a problem", not h.ok)
     check("names the recipient", any("recipient2" in p for p in h.problems))
     check("does not accuse the working one", not any("primary" in p for p in h.problems))
     check("confirms the working one received", any("primary" in n for n in h.notes))
 
 
+def test_a_recipient_who_unblocked_is_not_still_called_broken():
+    """Rakshitha blocked the bot, then unblocked it. A window long enough to
+    catch overnight breakage also still holds the old rejections, so the
+    check has to ask which came last, not merely whether a rejection exists."""
+    rows = [
+        run("Nvidia", 30, delivery={"recipient2": {"ok": 6}}),
+        run("Qualcomm", 300, delivery={"recipient2": {"rejected": 3}}),
+    ]
+    h = check_delivery(rows, {}, now=NOW)
+    check("recovery is not reported as a fault", h.ok)
+    check("but it is still mentioned", any("receiving again" in n for n in h.notes))
+    check("the earlier refusals are counted", any("3 earlier" in n for n in h.notes))
+
+
+def test_a_rejection_after_a_success_is_still_a_fault():
+    """The other order: it worked, then it broke. That is a real problem."""
+    rows = [
+        run("Qualcomm", 30, delivery={"recipient2": {"rejected": 2}}),
+        run("Nvidia", 300, delivery={"recipient2": {"ok": 6}}),
+    ]
+    h = check_delivery(rows, {}, now=NOW)
+    check("a newer rejection outranks an older success", not h.ok)
+    check("and it names the recipient", any("recipient2" in p for p in h.problems))
+
+
 def test_transient_failure_alone_is_not_a_fault():
     rows = [run("Cisco", 5, delivery={"primary": {"ok": 3, "failed": 1}})]
-    check("a retryable blip with successes is tolerated", check_delivery(rows, {}).ok)
+    check("a retryable blip with successes is tolerated",
+          check_delivery(rows, {}, now=NOW).ok)
 
     rows = [run("Cisco", 5, delivery={"primary": {"failed": 4}})]
-    check("failures with no success at all is a fault", not check_delivery(rows, {}).ok)
+    check("failures with no success at all is a fault",
+          not check_delivery(rows, {}, now=NOW).ok)
 
 
 def test_a_dead_token_is_caught_without_sending():
-    h = check_delivery([], {"primary": "ok", "recipient2": "rejected"})
+    h = check_delivery([], {"primary": "ok", "recipient2": "rejected"}, now=NOW)
     check("dead token reported", any("recipient2" in p for p in h.problems))
     check("live token not reported", not any("primary" in p for p in h.problems))
 
 
 def test_no_alerts_means_delivery_is_unverified_not_healthy():
-    h = check_delivery([run("Cisco", 5)], {"primary": "ok"})
+    h = check_delivery([run("Cisco", 5)], {"primary": "ok"}, now=NOW)
     check("silence is not proof of delivery", any("unverified" in n for n in h.notes))
     check("but silence alone is not a problem", h.ok)
 
@@ -133,7 +175,10 @@ for fn in [
     test_a_stopped_company_is_caught,
     test_errors_do_not_count_as_alive,
     test_a_company_that_never_ran,
+    test_delivery_is_judged_on_time_not_on_row_count,
     test_a_rejected_recipient_is_the_whole_point,
+    test_a_recipient_who_unblocked_is_not_still_called_broken,
+    test_a_rejection_after_a_success_is_still_a_fault,
     test_transient_failure_alone_is_not_a_fault,
     test_a_dead_token_is_caught_without_sending,
     test_no_alerts_means_delivery_is_unverified_not_healthy,

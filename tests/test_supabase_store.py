@@ -125,6 +125,57 @@ def run():
         check("log_run records a pass", len(fake.runs) == 1)
         check("enriched is carried", fake.runs[0]["enriched"] == 1)
 
+    # ---- last_runs filters ------------------------------------------
+    # These exist so the heartbeat's windows stay a fixed length of TIME as
+    # companies are added. PostgREST caps a response at 1000 rows, which at
+    # fifteen companies is under six hours of polling, so the filters are
+    # what make the longer windows reachable at all. Checked on the query
+    # string, because that is the part a typo breaks.
+    paths = []
+
+    def capture(method, path, **kw):
+        paths.append(path)
+        return []
+
+    with mock.patch.object(store, "_request", capture):
+        store.last_runs(5)
+        check("plain query sends no filters",
+              "company=" not in paths[-1] and "delivery=" not in paths[-1])
+        store.last_runs(1, company="Point 72")
+        check("company is filtered and percent-encoded",
+              "company=eq.Point%2072" in paths[-1])
+        store.last_runs(1, company="Cisco", clean_only=True)
+        check("clean_only accepts a null or an empty error",
+              "or=(error.is.null,error.eq.)" in paths[-1])
+        store.last_runs(200, with_delivery=True)
+        check("with_delivery asks only for rows that sent something",
+              "delivery=not.is.null" in paths[-1])
+        check("the limit is still honoured", "limit=200" in paths[-1])
+
+    # ---- the SQLite store applies the same filters for real -----------
+    import sqlite3, tempfile
+    from src.store import Store
+
+    with tempfile.TemporaryDirectory() as tmp:
+        local = Store(os.path.join(tmp, "t.db"))
+        local.log_run("Cisco", fetched=1)
+        local.log_run("Qualcomm", error="blocked: HTTP 429")
+        local.log_run("Qualcomm", fetched=2)
+        local.log_run("Cisco", fetched=3, delivery={"primary": {"ok": 1}})
+        local.log_run("heartbeat", error="something is wrong")
+
+        check("unfiltered returns everything", len(local.last_runs(50)) == 5)
+        check("company filter works locally too",
+              {r["company"] for r in local.last_runs(50, company="Qualcomm")} == {"Qualcomm"})
+        check("clean_only drops the 429",
+              len(local.last_runs(50, company="Qualcomm", clean_only=True)) == 1)
+        check("with_delivery finds only the run that sent",
+              len(local.last_runs(50, with_delivery=True)) == 1)
+        check("delivery is decoded back into a dict",
+              local.last_runs(50, with_delivery=True)[0]["delivery"] == {"primary": {"ok": 1}})
+        check("the heartbeat marker is reachable on its own",
+              len(local.last_runs(1, company="heartbeat")) == 1)
+
     # 5xx must retry, then give up rather than hang
     import requests
     with mock.patch.object(store._session, "request",

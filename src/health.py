@@ -32,10 +32,22 @@ logger = logging.getLogger(__name__)
 STALE_AFTER_HOURS = 6.0
 # How far back to read delivery outcomes. Long enough to catch a bot that
 # broke overnight, short enough that a fault fixed yesterday goes quiet.
-DELIVERY_WINDOW = 80
+#
+# This used to be a count of rows, which quietly broke when the eleven
+# Greenhouse companies were added: one poll writes one row per company, so
+# 80 rows was 100 minutes at four companies and 27 minutes at fifteen. The
+# window a human cares about is wall-clock, so it is measured that way now
+# and adding companies no longer shortens it.
+DELIVERY_WINDOW_HOURS = 24.0
+# How many delivery-bearing rows to pull before the time window is applied.
+# Alerts are a few a day, so this is generous for 24 hours and still one
+# small query.
+DELIVERY_SAMPLE = 200
 # Do not repeat the same complaint every hour while something stays broken.
 REALERT_AFTER_HOURS = 12.0
 HEARTBEAT_MARKER = "heartbeat"
+# Older than any real timestamp; used only as a "nothing seen yet" floor.
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 def _parse(ts: str) -> Optional[datetime]:
@@ -109,6 +121,7 @@ def check_delivery(
     rows: List[dict],
     token_health: Dict[str, str],
     recipients: Optional[List[str]] = None,
+    now: Optional[datetime] = None,
 ) -> Health:
     """Is every recipient still actually receiving?
 
@@ -117,19 +130,42 @@ def check_delivery(
     """
     health = Health()
     totals: Dict[str, Dict[str, int]] = {}
+    # The newest success and the newest rejection per recipient, so a
+    # recipient who was blocked and has since unblocked is not still
+    # reported as broken for the rest of the window.
+    newest: Dict[str, Dict[str, datetime]] = {}
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(hours=DELIVERY_WINDOW_HOURS)
 
-    for row in rows[:DELIVERY_WINDOW]:
+    for row in _within(rows, cutoff):
+        stamp = _parse(row.get("ran_at", ""))
         for label, tally in (row.get("delivery") or {}).items():
             bucket = totals.setdefault(label, {})
             for status, count in (tally or {}).items():
                 bucket[status] = bucket.get(status, 0) + int(count or 0)
+            if stamp is None:
+                continue
+            seen = newest.setdefault(label, {})
+            for status in ("ok", "rejected", "failed"):
+                if (tally or {}).get(status) and stamp > seen.get(status, _EPOCH):
+                    seen[status] = stamp
 
     for label in sorted(totals):
         tally = totals[label]
         rejected, failed, ok = (
             tally.get("rejected", 0), tally.get("failed", 0), tally.get("ok", 0)
         )
-        if rejected:
+        seen = newest.get(label, {})
+        last_ok = seen.get("ok")
+        recovered = (
+            last_ok is not None
+            and all(last_ok > seen[s] for s in ("rejected", "failed") if s in seen)
+        )
+        if recovered and (rejected or failed):
+            health.notes.append(
+                f"{label} is receiving again — {rejected + failed} earlier "
+                f"alert(s) were refused, {ok} since then got through"
+            )
+        elif rejected:
             health.problems.append(
                 f"{label}: Telegram refused {rejected} alert(s) — "
                 f"they are not receiving anything"
@@ -156,6 +192,20 @@ def check_delivery(
     return health
 
 
+def _within(rows: List[dict], cutoff: datetime) -> List[dict]:
+    """Rows stamped at or after the cutoff.
+
+    A row whose timestamp will not parse is kept rather than dropped: losing
+    a delivery failure to a formatting quirk is the worse mistake.
+    """
+    keep = []
+    for row in rows:
+        stamp = _parse(row.get("ran_at", ""))
+        if stamp is None or stamp >= cutoff:
+            keep.append(row)
+    return keep
+
+
 def last_alert_at(rows: List[dict]) -> Optional[datetime]:
     stamps = [
         _parse(r.get("ran_at", "")) for r in rows
@@ -177,12 +227,20 @@ def assess(
     token_health: Dict[str, str],
     now: Optional[datetime] = None,
     recipients: Optional[List[str]] = None,
+    delivery_rows: Optional[List[dict]] = None,
 ) -> Health:
-    """Full verdict on the system, from run history alone."""
+    """Full verdict on the system, from run history alone.
+
+    `delivery_rows` is separate because the two checks want different slices:
+    freshness wants the latest clean pass per company, delivery wants the
+    runs that actually sent something, and those are rare. Left out, both
+    read the same rows, which is what the caller used to pass.
+    """
     now = now or datetime.now(timezone.utc)
     combined = Health()
     for part in (check_freshness(rows, companies, now),
-                 check_delivery(rows, token_health, recipients)):
+                 check_delivery(delivery_rows if delivery_rows is not None else rows,
+                                token_health, recipients, now)):
         combined.problems.extend(part.problems)
         combined.notes.extend(part.notes)
     return combined

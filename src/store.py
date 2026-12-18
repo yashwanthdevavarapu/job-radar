@@ -214,12 +214,34 @@ class Store:
             )
             conn.commit()
 
-    def last_runs(self, limit: int = 10) -> List[dict]:
+    def last_runs(
+        self,
+        limit: int = 10,
+        company: str | None = None,
+        clean_only: bool = False,
+        with_delivery: bool = False,
+    ) -> List[dict]:
         """Plain dicts, matching SupabaseStore - including a decoded
-        `delivery`, which Postgres returns as jsonb and SQLite as text."""
+        `delivery`, which Postgres returns as jsonb and SQLite as text.
+
+        The filters exist because one poll writes one row per company, so a
+        plain row count buys less and less history as companies are added.
+        Asking the database for the rows we actually want keeps every window
+        a fixed length of time no matter how many companies there are.
+        """
+        where, params = [], []
+        if company:
+            where.append("company = ?")
+            params.append(company)
+        if clean_only:
+            where.append("(error IS NULL OR error = '')")
+        if with_delivery:
+            where.append("delivery IS NOT NULL")
+        clause = f" WHERE {' AND '.join(where)}" if where else ""
+        params.append(limit)
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,)
+                f"SELECT * FROM runs{clause} ORDER BY id DESC LIMIT ?", params
             ).fetchall()
         out = []
         for row in rows:

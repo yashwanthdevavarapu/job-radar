@@ -7,7 +7,12 @@ from datetime import datetime, timezone
 import logging
 import sys
 
-from src.health import HEARTBEAT_MARKER, assess, should_alert
+from src.health import (
+    DELIVERY_SAMPLE,
+    HEARTBEAT_MARKER,
+    assess,
+    should_alert,
+)
 from src.matching.verdict import evaluate
 from src.models import Verdict
 from src.notify.telegram import Telegram, format_job, load_recipients, _strip_html
@@ -204,13 +209,29 @@ def cmd_heartbeat(args) -> int:
     telegram = Telegram(dry_run=args.dry_run)
     companies = [c.name for c in _companies(None)]
 
-    rows = store.last_runs(400)
+    # One row per company - its most recent clean pass - rather than a slab
+    # of recent history. A poll writes one row per company, so a flat row
+    # count shrinks in wall-clock terms every time a company is added: 400
+    # rows was eight hours at four companies and barely two at fifteen,
+    # which is less than the six-hour staleness threshold it is meant to
+    # measure. Asking per company costs fifteen small queries every three
+    # hours and is exact however long the company list gets.
+    rows = []
+    for name in companies:
+        rows.extend(store.last_runs(1, company=name, clean_only=True))
+    # Delivery outcomes are rare - only a run that sent something has one -
+    # so they are fetched on their own rather than hoped for in the slab.
+    delivery_rows = store.last_runs(DELIVERY_SAMPLE, with_delivery=True)
+    # And the throttle only ever cares about the heartbeat's own last alert.
+    alert_rows = store.last_runs(1, company=HEARTBEAT_MARKER)
+
     labels = [r.label for r in telegram.recipients]
     tokens = {} if args.dry_run else telegram.token_health()
-    health = assess(rows, companies, tokens, recipients=labels)
+    health = assess(rows, companies, tokens, recipients=labels,
+                    delivery_rows=delivery_rows)
 
-    print(f"checked {len(companies)} compan{'y' if len(companies)==1 else 'ies'} "
-          f"over {len(rows)} run records")
+    print(f"checked {len(companies)} compan{'y' if len(companies)==1 else 'ies'}, "
+          f"{len(delivery_rows)} delivery record(s)")
     for note in health.notes:
         print(f"  ok      {note}")
     for problem in health.problems:
@@ -220,7 +241,7 @@ def cmd_heartbeat(args) -> int:
         print("\nhealthy - staying quiet")
         return 0
 
-    if not should_alert(rows, datetime.now(timezone.utc)):
+    if not should_alert(alert_rows, datetime.now(timezone.utc)):
         print("\nalready alerted recently - staying quiet to avoid repeating")
         return 1
 

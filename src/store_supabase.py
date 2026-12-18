@@ -17,6 +17,7 @@ import logging
 import os
 from datetime import datetime, timezone
 from typing import Dict, Iterable, List, Optional, Set
+from urllib.parse import quote
 
 import requests
 
@@ -144,8 +145,25 @@ class SupabaseStore:
         out["total"] = len(rows)
         return out
 
-    def last_runs(self, limit: int = 10) -> List[dict]:
-        return self._request("GET", f"runs?select=*&order=ran_at.desc&limit={limit}") or []
+    def last_runs(
+        self,
+        limit: int = 10,
+        company: str | None = None,
+        clean_only: bool = False,
+        with_delivery: bool = False,
+    ) -> List[dict]:
+        """See Store.last_runs. PostgREST caps a response at 1000 rows, which
+        at fifteen companies is under six hours of polling - so the filters
+        are not an optimisation here, they are what makes the longer windows
+        reachable at all."""
+        query = ["select=*", "order=ran_at.desc", f"limit={limit}"]
+        if company:
+            query.append(f"company=eq.{quote(company)}")
+        if clean_only:
+            query.append("or=(error.is.null,error.eq.)")
+        if with_delivery:
+            query.append("delivery=not.is.null")
+        return self._request("GET", "runs?" + "&".join(query)) or []
 
     # ---------- writes ----------
 
