@@ -1,0 +1,53 @@
+# NVIDIA - Eightfold AI career site, the same platform as Qualcomm and
+# PayPal. Verified: /api/pcsx/search and /api/pcsx/position_details both
+# answer with no cookies and no token, exactly as they do on those tenants.
+#
+# Added because NVIDIA pays at the top of the India market and, unlike most
+# of that group, actually hires engineers here at volume - 222 open India
+# roles against Databricks' 49 or Airbnb's 8, nearly all of them technical.
+
+name: Nvidia
+adapter: eightfold
+enabled: true
+
+# Hosted on Eightfold's own domain, so the tenant cannot be inferred from
+# the host the way careers.qualcomm.com gives away "qualcomm.com". Left
+# unset the adapter would derive "eightfold.ai" and every search would come
+# back empty - the same trap PayPal has.
+base_url: https://nvidia.eightfold.ai
+domain: nvidia.com
+
+poll_seconds: 300
+
+# Same as Qualcomm: the advertised `seniority` facet is ignored by the
+# server, so location is the only cut it honours and everything else is
+# decided by reading the description.
+filters:
+  location: India
+
+keywords: ""
+
+# Pages of 10, not jobs. Measured on the 80 newest India roles: they span
+# 45 days, about 1.8 postings a day - a far slower board than Qualcomm's
+# 10-20. Three pages is 30 jobs, roughly 17 days of headroom, so nothing
+# can scroll out of the window between two five-minute polls.
+max_pages: 3
+
+# Mandatory, not an optimisation: Eightfold's search response carries no
+# description at all, so without this every job is UNKNOWN. The JD comes
+# from position_details, and only for a job we have not seen before.
+fetch_details: true
+
+# Same finding as Qualcomm and PayPal, and the strongest case of the three.
+# Measured on the 50 newest India jobs, the profile's want-list - written
+# around Cisco's vocabulary - threw away 8 genuine matches: a "Software
+# Verification Engineer" and an "HPC Operations Engineer" wanting 2+ years,
+# a "CAD Engineer" at 2+, and five "Power Architecture Engineer" roles
+# asking for 1+. All of them hardware and infrastructure engineering that
+# a list built from "backend"/"frontend"/"sde" has no words for.
+#
+# An empty want-list means no title whitelist. The avoid-list still applies,
+# the seniority classifier still drops Senior/Staff/Lead titles, and the
+# experience requirement in the description decides the rest.
+roles:
+  want: []
